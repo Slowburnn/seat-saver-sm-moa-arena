@@ -1,6 +1,8 @@
 # MariaDB / MySQL setup
 
-Seat Saver uses a MariaDB or MySQL database through PHP PDO. Create an empty database, import `database.sql` through phpMyAdmin or the MySQL client, and configure the PHP process with the database environment variables. The import seeds a default local staff account so the application is immediately usable.
+Seat Saver uses a MariaDB or MySQL database through PHP PDO. Import `database.sql` through phpMyAdmin or the MySQL client; the script creates and selects the `seat_saver` database, creates the required tables, and seeds a default local staff account. Configure the PHP process with the database environment variables before starting the application.
+
+The `seat_saver_state` table stores the concert state as the application source of truth. Sold seats, checked-in seats, released seats, event scheduling changes, show status, activity history, and revenue metrics are saved to MariaDB after each command. This means the sold-ticket data remains available after a staff member signs out, closes the browser, or signs in again from another session.
 
 | Variable | Example | Required |
 | --- | --- | --- |

@@ -44,6 +44,30 @@ function newEvent(): array
     return ['title' => 'December Avenue: Live at SM MOA Arena', 'venue' => 'SM MOA Arena', 'date' => '2026-12-12', 'startTime' => '20:00', 'status' => 'scheduled', 'scheduledStartMinute' => 0, 'startedAt' => null, 'endedAt' => null];
 }
 function newHouse(): array { return ['event' => newEvent(), 'seats' => initialSeats(), 'events' => [], 'virtualMinutes' => 0]; }
+function loadPersistentHouse(): array
+{
+    $database = seatSaverDatabase();
+    $statement = $database->query('SELECT state_json FROM seat_saver_state WHERE state_id = 1 LIMIT 1');
+    $json = $statement->fetchColumn();
+    if (is_string($json) && $json !== '') {
+        $state = json_decode($json, true);
+        if (is_array($state) && isset($state['event'], $state['seats'], $state['events'], $state['virtualMinutes'])) {
+            return $state;
+        }
+    }
+
+    $state = newHouse();
+    savePersistentHouse($state);
+    return $state;
+}
+function savePersistentHouse(array $state): void
+{
+    $statement = seatSaverDatabase()->prepare(
+        'INSERT INTO seat_saver_state (state_id, state_json) VALUES (1, :state_json)
+         ON DUPLICATE KEY UPDATE state_json = VALUES(state_json), updated_at = CURRENT_TIMESTAMP'
+    );
+    $statement->execute([':state_json' => json_encode($state, JSON_THROW_ON_ERROR)]);
+}
 function appendEvent(array &$state, string $name, string $tone, string $detail): void { array_unshift($state['events'], ['id' => bin2hex(random_bytes(8)), 'name' => $name, 'tone' => $tone, 'detail' => $detail, 'time' => sprintf('T+%02dm', $state['virtualMinutes'])]); $state['events'] = array_slice($state['events'], 0, 24); }
 function metrics(array $state): array
 {
@@ -62,13 +86,12 @@ function categoryMetrics(array $state): array
 }
 function statePayload(array $state, array $notice = ['tone' => 'info', 'text' => 'Choose a section on the arena map to begin.']): array { return ['ok' => true, 'state' => ['event' => $state['event'], 'seats' => $state['seats'], 'events' => $state['events'], 'virtualMinutes' => $state['virtualMinutes'], 'metrics' => metrics($state), 'categoryMetrics' => categoryMetrics($state)], 'notice' => $notice]; }
 function seatIndex(array $state, string $seatId): int { foreach ($state['seats'] as $index => $seat) { if ($seat['id'] === $seatId) return $index; } throw new InvalidArgumentException('The selected seat does not exist.'); }
-if (!isset($_SESSION['seat_saver'])) $_SESSION['seat_saver'] = newHouse();
-if ($_SERVER['REQUEST_METHOD'] === 'GET') { echo json_encode(statePayload($_SESSION['seat_saver']), JSON_THROW_ON_ERROR); exit; }
+if ($_SERVER['REQUEST_METHOD'] === 'GET') { echo json_encode(statePayload(loadPersistentHouse()), JSON_THROW_ON_ERROR); exit; }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); echo json_encode(['ok' => false, 'error' => 'Use GET to read the event or POST to issue a command.']); exit; }
 try {
     $input = json_decode(file_get_contents('php://input'), true, 512, JSON_THROW_ON_ERROR); if (!is_array($input)) throw new InvalidArgumentException('The request must contain a JSON object.');
     if (!validCsrfToken(isset($_SERVER['HTTP_X_CSRF_TOKEN']) ? (string) $_SERVER['HTTP_X_CSRF_TOKEN'] : null)) throw new InvalidArgumentException('Your security token is no longer valid. Refresh the page and sign in again.');
-    $action = (string) ($input['action'] ?? ''); $state = $_SESSION['seat_saver']; $notice = ['tone' => 'info', 'text' => 'No action was processed.']; $emittedEvent = null;
+    $action = (string) ($input['action'] ?? ''); $state = loadPersistentHouse(); $notice = ['tone' => 'info', 'text' => 'No action was processed.']; $emittedEvent = null;
     switch ($action) {
         case 'update_event':
             $title = trim((string) ($input['title'] ?? $state['event']['title'])); $date = trim((string) ($input['date'] ?? $state['event']['date'])); $startTime = trim((string) ($input['startTime'] ?? $state['event']['startTime']));
@@ -89,5 +112,5 @@ try {
         case 'reset': $state = newHouse(); $notice = ['tone' => 'info', 'text' => 'Event reset. The 15,000-seat SM MOA Arena inventory is ready for a new concert.']; break;
         default: throw new InvalidArgumentException('Unknown concert command.');
     }
-    $_SESSION['seat_saver'] = $state; $response = statePayload($state, $notice); $response['event'] = $emittedEvent; echo json_encode($response, JSON_THROW_ON_ERROR);
+    savePersistentHouse($state); $response = statePayload($state, $notice); $response['event'] = $emittedEvent; echo json_encode($response, JSON_THROW_ON_ERROR);
 } catch (InvalidArgumentException $error) { http_response_code(422); echo json_encode(['ok' => false, 'error' => $error->getMessage()]); } catch (Throwable $error) { http_response_code(400); echo json_encode(['ok' => false, 'error' => 'The concert command could not be processed.']); }
