@@ -44,8 +44,20 @@ function newEvent(): array
     return ['title' => 'December Avenue: Live at SM MOA Arena', 'venue' => 'SM MOA Arena', 'date' => '2026-12-12', 'startTime' => '20:00', 'status' => 'scheduled', 'scheduledStartMinute' => 0, 'startedAt' => null, 'endedAt' => null];
 }
 function newHouse(): array { return ['event' => newEvent(), 'seats' => initialSeats(), 'events' => [], 'virtualMinutes' => 0]; }
+function ensurePersistentStateTable(): void
+{
+    seatSaverDatabase()->exec(
+        'CREATE TABLE IF NOT EXISTS seat_saver_state (
+            state_id TINYINT UNSIGNED NOT NULL,
+            state_json LONGTEXT NOT NULL,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (state_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+}
 function loadPersistentHouse(): array
 {
+    ensurePersistentStateTable();
     $database = seatSaverDatabase();
     $statement = $database->query('SELECT state_json FROM seat_saver_state WHERE state_id = 1 LIMIT 1');
     $json = $statement->fetchColumn();
@@ -86,7 +98,15 @@ function categoryMetrics(array $state): array
 }
 function statePayload(array $state, array $notice = ['tone' => 'info', 'text' => 'Choose a section on the arena map to begin.']): array { return ['ok' => true, 'state' => ['event' => $state['event'], 'seats' => $state['seats'], 'events' => $state['events'], 'virtualMinutes' => $state['virtualMinutes'], 'metrics' => metrics($state), 'categoryMetrics' => categoryMetrics($state)], 'notice' => $notice]; }
 function seatIndex(array $state, string $seatId): int { foreach ($state['seats'] as $index => $seat) { if ($seat['id'] === $seatId) return $index; } throw new InvalidArgumentException('The selected seat does not exist.'); }
-if ($_SERVER['REQUEST_METHOD'] === 'GET') { echo json_encode(statePayload(loadPersistentHouse()), JSON_THROW_ON_ERROR); exit; }
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    try {
+        echo json_encode(statePayload(loadPersistentHouse()), JSON_THROW_ON_ERROR);
+    } catch (Throwable $error) {
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'error' => 'Seat Saver could not load its MariaDB state. Import database.sql and check config.local.php.'], JSON_THROW_ON_ERROR);
+    }
+    exit;
+}
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); echo json_encode(['ok' => false, 'error' => 'Use GET to read the event or POST to issue a command.']); exit; }
 try {
     $input = json_decode(file_get_contents('php://input'), true, 512, JSON_THROW_ON_ERROR); if (!is_array($input)) throw new InvalidArgumentException('The request must contain a JSON object.');
