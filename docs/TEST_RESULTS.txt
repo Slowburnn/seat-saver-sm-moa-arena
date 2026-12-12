@@ -1,0 +1,255 @@
+Seat Saver test run: 2026-12-11 08:16 UTC  |  PHP 8.3.6  |  10.11.14-MariaDB-0ubuntu0.24.04.1  |  Node v22.23.5
+
+##### tests/run_tests.sh (API, RBAC, concurrency, session)
+Administrator 'admin' created.
+
+== Authentication
+  PASS  unauthenticated API call -> 401
+  PASS  error response uses {success:false,message}
+  PASS  invalid password -> 401
+  PASS  generic auth message
+  PASS  unknown user gets the SAME message (no user enumeration)
+  PASS  login without CSRF token -> 403
+  PASS  valid login -> 200
+  PASS  login response carries event auth:login + role
+  PASS  password hash never returned
+  PASS  session cookie is HttpOnly + SameSite
+  PASS  session id regenerated after login (fixation defence)
+  PASS  session probe works when signed in
+
+== Login rate limiting
+  PASS  6th failed attempt -> 429
+  PASS  429 sends Retry-After header
+
+== Staff management and RBAC
+  PASS  admin creates event manager -> 201
+  PASS  admin creates ticket staff -> 201
+  PASS  duplicate username -> 409
+  PASS  short password -> 422 with field error
+  PASS  invalid username characters -> 422
+  PASS  unknown role -> 422
+  PASS  password stored as a hash
+  PASS  manager can sign in
+  PASS  ticket staff can sign in
+  PASS  manager cannot list staff -> 403
+  PASS  ticket staff cannot list staff -> 403
+  PASS  ticket staff cannot create an admin -> 403
+  PASS  ticket staff cannot create events -> 403
+  PASS  ticket staff cannot view reports -> 403
+  PASS  manager can view reports
+  PASS  manager cannot change category prices -> 403
+  PASS  admin lists staff
+  PASS  admin cannot deactivate self -> 409
+  PASS  admin cannot demote self / last admin -> 409
+  PASS  admin edits staff
+  PASS  admin resets password
+  PASS  old password no longer works
+  PASS  new password works
+
+== Inactive accounts
+  PASS  admin deactivates staff1
+  PASS  deactivated user with live session is cut off immediately -> 401
+  PASS  inactive account cannot sign in (generic message)
+  PASS  admin reactivates staff1
+  PASS  reactivated account signs in again
+
+== Concert lifecycle
+  PASS  manager creates concert -> 201 + event:created
+  PASS  invalid date/name -> 422
+  PASS  update scheduled concert
+  PASS  check-in before concert is live -> 409
+  PASS  cannot end a scheduled concert -> 409
+
+== Ticket sale / reserve / release / cancel / check-in
+  PASS  seat listing is paginated (1000 VIP1 seats, 5 returned)
+  PASS  sale -> 201 + event ticket:sold
+  PASS  ticket sold at ₱4,100 with ticket number
+  PASS  response stats: 1 sold, revenue 4100 (from SQL)
+  PASS  activity record returned with the sale
+  PASS  selling the same seat again -> 409
+  PASS  database holds exactly one ticket for that seat
+  PASS  unknown seat -> 404
+  PASS  missing seat_id -> 422
+  PASS  unknown event -> 404
+  PASS  reserve -> reserved, NOT counted as revenue
+  PASS  cannot check in an unpaid (reserved) ticket
+  PASS  release a reservation -> seat returns to inventory
+  PASS  releasing twice -> 409
+  PASS  a SOLD ticket cannot be released by Release -> 409
+  PASS  released seat can be sold again
+  PASS  selling a reserved seat converts the same ticket row
+  PASS  revenue 4100*3 = 12300 (no double counting)
+  PASS  ticket staff cannot cancel/refund -> 403
+  PASS  manager cancels sold ticket -> revenue drops to 8200
+  PASS  cancelling twice -> 409
+
+== Price history is frozen
+  PASS  admin changes VIP 1 price to 5000
+  PASS  existing revenue unchanged after price change
+  PASS  new sale uses new price (5000)
+  PASS  revenue = 4100 + 4100 + 5000 = 13200 after price restored (history preserved)
+
+== Go live, validate, check in
+  PASS  ticket staff cannot start concert -> 403
+  PASS  manager starts concert -> event:started
+  PASS  starting twice -> 409
+  PASS  cannot edit a live concert -> 409
+  PASS  cannot delete a concert with sales -> 409
+  PASS  validate: sold ticket is valid for entry
+  PASS  check-in by ticket number -> ticket:checked_in
+  PASS  duplicate check-in -> 409
+  PASS  exactly one attendance row
+  PASS  validate: already-used ticket is invalid
+  PASS  validate unknown ticket -> 404
+  PASS  checked-in ticket cannot be cancelled
+  PASS  reservation allowed while live
+
+== Ending, archiving, history
+  PASS  manager ends concert -> event:ended
+  PASS  unpaid reservation auto-released at end
+  PASS  no sales after the concert ended -> 409
+  PASS  ended concert cannot be started again -> 409
+  PASS  ended concert archived
+  PASS  archived concert keeps its tickets
+  PASS  archived concert hidden from default list
+  PASS  archived concert visible with archived=all
+  PASS  unused scheduled concert can be deleted
+  PASS  deleted concert is gone -> 404
+  PASS  FK blocks deleting a concert with tickets
+
+== Reports
+  PASS  sales report: 3 tickets, ₱13,200 (excludes cancelled/released)
+  PASS  category breakdown sums to total
+  PASS  empty date range -> zero totals, empty list
+  PASS  attendance report: 3 sold / 1 in / 2 no-show
+  PASS  concert summary report
+  PASS  staff activity report
+  PASS  bad date filter -> 422
+
+== Database integrity
+  PASS  DB unique(event_id, active seat) rejects duplicate even if PHP is bypassed
+  PASS  DB unique(ticket_number) rejects duplicate ticket numbers
+  PASS  FK rejects ticket for a non-existent concert
+  PASS  arena has exactly 15,000 seats
+  PASS  activity persisted to activity_logs
+  PASS  failed logins are logged
+
+== Logout and session expiry
+  PASS  logout with bad CSRF -> 403 (session untouched)
+  PASS  GET logout is rejected -> 405
+  PASS  still signed in after rejected logout
+  PASS  logout POST -> auth:logout
+  PASS  old session cookie is dead after logout
+  PASS  manager session active
+  PASS  permissions list for manager excludes staff.manage
+
+RESULT: 116 passed, 0 failed
+
+== Concurrent ticket sales
+  PASS  exactly one of 20 simultaneous sales of the same seat succeeds
+  PASS  the other 19 receive 409 Conflict
+  PASS  database holds a single ticket for the contested seat
+  PASS  25 simultaneous sales of different seats all succeed
+  PASS  revenue is exactly 26 x ₱600 = ₱15,600 (no lost or double-counted sales)
+  PASS  exactly one of 10 simultaneous check-ins succeeds
+  PASS  one attendance row only
+
+RESULT: 7 passed, 0 failed
+
+== Session idle expiration (2-second timeout server)
+  PASS  login
+  PASS  request within the idle window succeeds (and refreshes it)
+  PASS  background poll inside window accepted
+  PASS  polling did not keep the session alive: expired -> 401 session_expired
+  PASS  expired session stays rejected
+  PASS  dashboard page redirects to login after expiry
+
+RESULT: 6 passed, 0 failed
+
+##### tests/migration_test.sh
+== v1 -> v2 migration
+  PASS  v1 demo account present before migration
+v1 state: event "December Avenue: Live at SM MOA Arena" (live), 4 sold, 2 checked in, 0 skipped, 2 log entries.
+Dry run: no changes made.
+  PASS  dry run changed nothing
+staff_users: 1 v1 'house_manager' account(s) mapped to Event Manager (an administrator can promote them in the Staff page).
+SECURITY: the demo account 'housemanager' still used the published password 'seat-saver-demo'. It was DEACTIVATED.
+v1 state: event "December Avenue: Live at SM MOA Arena" (live), 4 sold, 2 checked in, 0 skipped, 2 log entries.
+Migrated into event #1. The old seat_saver_state table was kept untouched as a backup.
+  PASS  event migrated (live, same name)
+  PASS  4 sold + 2 checked-in = 6 tickets
+  PASS  sold count
+  PASS  checked-in count
+  PASS  attendance rows for checked-in
+  PASS  revenue preserved at v1 prices (4100*3 + 2690 + 600 + 1350 = 16940)
+  PASS  v1 seat LOWER_A-0100 -> LOWER-A row 2 seat 50
+  PASS  v1 event log copied
+  PASS  demo account deactivated
+  PASS  v1 role mapped (no administrator auto-granted)
+  PASS  old state table preserved
+Concert state was already migrated (use --force to run again; a second event would be created).
+  PASS  second run is a no-op
+  PASS  admin can be created after migration
+MIGRATION: all checks passed
+
+##### tests/run_ui_tests.sh (EventBus + jsdom UI)
+== EventBus
+  PASS  multiple listeners run in registration order with the same payload
+  PASS  a throwing listener does not stop the others and is reported
+  PASS  same handler subscribed twice runs once (no duplicate subscriptions)
+  PASS  once() fires a single time
+  PASS  off() and the returned unsubscribe function remove listeners
+  PASS  listener may unsubscribe itself while emitting without skipping others
+  PASS  emit with no listeners is harmless and observers see it
+  PASS  a throwing observer cannot break emit
+  PASS  a thenable without .catch (like SweetAlert2) is handled safely
+  PASS  non-function listener is rejected
+  PASS  rejecting async listener is reported, does not throw
+
+EventBus tests done (11 passed)
+== UI smoke test (jsdom + real server)
+  PASS  dashboard without a session redirects to login.php
+  PASS  login form rendered
+  PASS  password visibility toggle works
+  PASS  wrong password shows a SweetAlert error (no reload)
+  PASS  error text is the generic message
+  PASS  valid login shows SweetAlert success after server confirmation (auth:login listener)
+  PASS  dashboard loads with a session
+  PASS  six KPI cards rendered; capacity = 15,000 from SQL
+  PASS  concert selector populated from the API
+  PASS  availability shows all 7 ticket categories
+  PASS  admin sees all 6 navigation items
+  PASS  hero shows the active concert
+  PASS  arena map rendered with VIP 1 section
+  PASS  seat grid loads one page of 100 seats (not 1,000 DOM nodes)
+  PASS  selecting a free seat offers "Sell ticket"
+  PASS  a SweetAlert confirmation appears before the sale
+  PASS  nothing is marked sold before the server confirms
+  PASS  seat chip turns "sold" after the server confirmed (ticket:sold -> updateAvailability)
+  PASS  KPI Tickets sold = 1 (updateRevenue)
+  PASS  KPI Total revenue = ₱4,100
+  PASS  activity feed shows the sale (recordActivity)
+  PASS  event monitor: ticket:sold dispatched to 7 listeners
+  PASS  success toast shown (showNotification)
+  PASS  detail panel reflects the sold ticket
+  PASS  arena map availability updated: VIP 1 has 999 available
+  PASS  setup: a second user sold that seat first
+  PASS  selling an already-sold seat shows an error dialog (409), not a success message
+  PASS  after the conflict the screen re-syncs and shows that seat as sold
+  PASS  starting the concert updates the status pill (event:started)
+  PASS  ticket register shows a Check-in button once the concert is live
+  PASS  ticket row becomes "Checked in" after server confirmation
+  PASS  Checked-in KPI = 1
+  PASS  no uncaught JavaScript errors in the dashboard
+  PASS  Concerts view lists concerts from the API
+  PASS  Concerts view lists the 7 ticket categories with prices
+  PASS  Staff view lists accounts (admin only)
+  PASS  Reports view renders the sales report with real revenue (₱4,100 x 2)
+  PASS  Attendance report renders
+  PASS  New-staff form opens in a SweetAlert dialog
+  PASS  logout asks for confirmation first
+  PASS  Cancel keeps the session alive
+  PASS  Confirm -> protected POST -> "Signed out" feedback (auth:logout)
+  PASS  session is destroyed on the server after logout
+
+RESULT: 43 passed, 0 failed

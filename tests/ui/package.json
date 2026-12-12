@@ -1,0 +1,8 @@
+{
+  "name": "seat-saver-ui-tests",
+  "private": true,
+  "description": "Optional developer-only tests (not needed to run the application).",
+  "type": "module",
+  "scripts": { "test": "node eventbus.test.mjs && node ui_smoke.test.mjs" },
+  "devDependencies": { "esbuild": "^0.24.0", "jsdom": "^25.0.0" }
+}

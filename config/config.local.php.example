@@ -1,0 +1,15 @@
+<?php
+/**
+ * Local settings for XAMPP. Copy to config/config.local.php (git-ignored). Never commit real credentials.
+ * Environment variables (SEAT_SAVER_DB_HOST, _PORT, _SOCKET, _NAME, _USER, _PASSWORD) override these values.
+ */
+return [
+    'db' => [
+        'host' => '127.0.0.1',
+        'port' => 3306,
+        'name' => 'seat_saver',
+        'user' => 'root',
+        'password' => '',          // XAMPP root has no password by default. Use a least-privilege user on shared hosts.
+    ],
+    'app' => ['debug' => false],   // true shows exception text in API 500 responses (development only)
+];

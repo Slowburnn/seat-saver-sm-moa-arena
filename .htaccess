@@ -1,0 +1,7 @@
+# Deny direct download of non-web files if the project root is served by Apache (XAMPP htdocs)
+<FilesMatch "\.(sql|md|example|sh|json|lock)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+</FilesMatch>
+Options -Indexes
